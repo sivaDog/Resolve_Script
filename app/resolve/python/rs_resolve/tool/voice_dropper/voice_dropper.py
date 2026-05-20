@@ -66,6 +66,31 @@ APP_NAME = 'Voice Dropper'
 
 SCRIPT_DIR: Path = config.ROOT_PATH.joinpath('data', 'app', 'VoiceDropper')
 
+def _textplus_setting_tool_name(st: dict):
+    for key, v in st.get('Tools', {}).items():
+        if isinstance(v, dict) and 'Inputs' in v:
+            return key
+    return None
+
+
+def _merge_textplus_template_missing_inputs(dst_st: dict, template_st: dict) -> None:
+    """setting に無い Inputs は TextPlus{fps}FPS 側の値で補う（LoadSettings でデフォルト化されるのを防ぐ）"""
+    dst_name = _textplus_setting_tool_name(dst_st)
+    src_name = _textplus_setting_tool_name(template_st)
+    if dst_name is None or src_name is None:
+        return
+    dst_inputs = dst_st['Tools'][dst_name]['Inputs']
+    src_inputs = template_st['Tools'][src_name]['Inputs']
+    setting_keys = set(dst_inputs.keys())
+    for key, value in src_inputs.items():
+        if key in setting_keys:
+            continue
+        dst_inputs[key] = value
+        if isinstance(value, dict) and value.get('SourceOp'):
+            src_op = value['SourceOp']
+            if src_op in template_st['Tools']:
+                dst_st['Tools'][src_op] = template_st['Tools'][src_op]
+
 
 @dataclasses.dataclass
 class ConfigData(config.Data):
@@ -350,10 +375,12 @@ class MainWindow(QMainWindow):
         tool = lst[0]
 
         # settings
+        template_st = ordered_dict_to_dict(tool.SaveSettings())
         st = ordered_dict_to_dict(bmd.readfile(str(ch_data.setting_file)))
         if st is None:
             self.add2log(f'settingファイルの読み込みに失敗しました。:{str(ch_data.setting_file)}', log.ERROR_COLOR)
             return False
+        _merge_textplus_template_missing_inputs(st, template_st)
 
         # apply
         comp.StartUndo('RS Jimaku')
